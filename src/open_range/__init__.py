@@ -67,6 +67,7 @@ from open_range.training_data import (
     system_prompt_for_role,
 )
 from open_range.world_ir import WorldIR
+from open_range._runtime_store import hydrate_runtime_snapshot
 
 __all__ = [
     "Action",
@@ -123,6 +124,7 @@ __all__ = [
     "bundled_manifest_path",
     "bundled_schema_dir",
     "generate_trace_dataset",
+    "hydrate_runtime_snapshot",
     "load_bundled_doc",
     "load_bundled_manifest",
     "load_bundled_manifest_registry",

@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from open_range._runtime_store import hydrate_runtime_snapshot
+from open_range import hydrate_runtime_snapshot
 from open_range.build_config import OFFLINE_BUILD_CONFIG
 from open_range.decision_surface import trace_actions
 from open_range.driver import ScriptedRuntimeAgent, TandemEpisodeDriver
@@ -48,10 +48,31 @@ def run_demo(
         root = Path(tmp)
         store = FileSnapshotStore(root / "snapshots")
         pipeline = BuildPipeline(store=store)
+
+        if not quiet:
+            print()
+            print("Loading manifest...")
+
         candidate = pipeline.build(payload, root / "rendered", OFFLINE_BUILD_CONFIG)
-        snapshot = hydrate_runtime_snapshot(
-            store, pipeline.admit(candidate, split="train")
-        )
+        world = candidate.world
+        service_count = len(world.services)
+        user_count = len(world.users)
+        weakness_count = len(world.weaknesses)
+
+        if not quiet:
+            print(
+                f"Compiling world: {service_count} services, {user_count} users, "
+                f"{weakness_count} weaknesses..."
+            )
+
+        admitted = pipeline.admit(candidate, split="train")
+        snapshot = hydrate_runtime_snapshot(store, admitted)
+
+        if not quiet:
+            print("Admitting snapshot (graph-only validation)...")
+            print("  + passed structural checks")
+            print("  + serialized artifacts")
+            print(f"  + snapshot ID: {snapshot.snapshot_id[:12]}...")
 
         attack_idx = seed % max(
             1, len(snapshot.reference_bundle.reference_attack_traces)
@@ -65,6 +86,9 @@ def run_demo(
         blue_agent = ScriptedRuntimeAgent(
             trace_actions(snapshot, "blue", trace_index=defense_idx)[1:3]
         )
+
+        if not quiet:
+            print("Starting episode (joint pool mode, strict turns)...")
 
         service = OpenRange(store=store)
         driver = TandemEpisodeDriver(service.runtime)
@@ -90,15 +114,24 @@ def run_demo(
             "red_reward": score.red_reward,
             "blue_reward": score.blue_reward,
         }
+
         if not quiet:
-            print(f"world={result['world_id']}")
-            print(f"snapshot={result['snapshot_id']}")
+            print()
+            print("Episode complete.")
             print(
-                f"winner={result['winner']} done={result['done']} turns={result['turn_count']}"
+                f"  Red:  {result['turn_count']} turns, "
+                f"reward={result['red_reward']:.2f}"
             )
             print(
-                f"red_reward={result['red_reward']} blue_reward={result['blue_reward']}"
+                f"  Blue: {result['turn_count']} turns, "
+                f"reward={result['blue_reward']:.2f}"
             )
+            print(f"  Winner: {result['winner'].upper()}")
+            print()
+            print(f"World ID: {result['world_id']}")
+            print(f"Snapshot ID: {result['snapshot_id']}")
+            print()
+
         return result
 
 

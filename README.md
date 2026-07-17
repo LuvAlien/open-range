@@ -17,6 +17,86 @@ green-user dynamics.
 This branch exposes OpenRange as an installable Python package and CLI. It is
 not the legacy OpenEnv server/client stack from `main`.
 
+---
+
+## Try It Now (< 10 minutes)
+
+Get a working demo running offline without Docker:
+
+```bash
+pip install openenv-open-range
+openrange demo
+```
+
+This runs a deterministic red vs. blue episode on a bundled enterprise network,
+prints scores, and exits. No infrastructure setup needed.
+
+### What Just Happened?
+
+The demo compiled an enterprise network from a manifest, ran a simulated episode
+where a red attacker tries to exploit weaknesses and a blue defender detects
+attacks, scored both sides, and printed the results:
+
+```
+Loading manifest...
+Compiling world: 4 services, 2 users, 6 weaknesses...
+Admitting snapshot (graph-only validation)...
+  ✓ passed structural checks
+  ✓ serialized artifacts
+  ✓ snapshot ID: abc123def456...
+Starting episode (joint pool mode, strict turns)...
+
+Episode complete.
+  Red:  6 turns, reward=0.65
+  Blue: 6 turns, reward=0.72
+  Winner: BLUE
+
+World ID: enterprise_saas_v1-1101
+Snapshot ID: enterprise_saas_v1-1101-10565934
+```
+
+**Red score**: Fraction of objectives achieved (flags captured, systems compromised).  
+**Blue score**: Detection rate, containment success, and business continuity under attack.
+
+---
+
+## Go Deeper
+
+### Explore Offline (No Docker)
+
+Generate training traces or inspect a manifest without running a live Kubernetes
+cluster:
+
+```bash
+# Generate traces for training datasets
+openrange traces -m manifests/tier1_basic.yaml -o /tmp/traces --roots 3 --mutations 1
+
+# Inspect a manifest structure
+openrange inspect manifests/tier1_basic.yaml
+```
+
+### Run Live Ranges (Requires Docker + Kind)
+
+For full validation with live services and network effects, deploy a Kind cluster
+and run episodes against live container instances:
+
+```bash
+# Local setup with Kind
+uv sync
+uv run openrange admit \
+  -m manifests/tier1_basic.yaml \
+  -o /tmp/openrange-build \
+  --store-dir /tmp/openrange-snapshots \
+  --validation-profile full
+```
+
+Live ranges require:
+- **Docker**: Container runtime for services
+- **Kind**: Local Kubernetes for orchestration
+- **Kind Setup**: Follow the [architecture docs](docs/architecture.md) for cluster configuration
+
+---
+
 ## Why OpenRange
 
 Static cyber tasks are useful for evaluation, but they are a weak training
@@ -48,9 +128,9 @@ training-data generation.
 - [Effect Grounding](docs/effect-grounding.md)
 - [Weakness Lifecycle](docs/weakness-lifecycle.md)
 - [NPC Profiles](docs/npc-profiles.md)
-## Quick Start
+## Install from Source
 
-### 1. Install
+To develop or install from the repository:
 
 ```bash
 uv sync
@@ -64,77 +144,35 @@ pip install .
 openrange --help
 ```
 
-### 2. Run the Small Demo
+## Programmatic Usage
 
-This is the fastest way to see the package working end to end without setting up
-Kind:
-
-```bash
-uv run openrange-demo
-```
-
-You can also point it at a checked-in manifest:
-
-```bash
-uv run openrange-demo --manifest manifests/tier1_basic.yaml
-```
-
-### 3. Admit a Snapshot Locally
-
-For a local first run, use the explicit offline profile:
-
-```bash
-uv run openrange admit \
-  -m manifests/tier1_basic.yaml \
-  -o /tmp/openrange-build \
-  --store-dir /tmp/openrange-snapshots \
-  --validation-profile graph_only
-```
-
-Then reset the runtime onto an admitted snapshot:
-
-```bash
-uv run openrange reset \
-  --store-dir /tmp/openrange-snapshots \
-  --mode blue_only_live \
-  --sample-seed 7
-```
-
-`graph_only` is the cheapest offline path. `full` and `graph_plus_live` require
-a live Kind-backed setup.
-
-### 4. Generate Trace Data
-
-```bash
-uv run openrange traces \
-  -m manifests/tier1_basic.yaml \
-  -o /tmp/openrange-traces \
-  --roots 3 \
-  --mutations 1
-```
-
-This writes raw decision rows, SFT-ready rows, and a small dataset report tied
-to admitted snapshots.
-
-## Python API
+Use OpenRange in your Python code to build and run episodes:
 
 ```python
-from open_range import BuildConfig, BuildPipeline, EpisodeConfig, OpenRange, load_bundled_manifest
+from pathlib import Path
+from open_range import (
+    BuildConfig, BuildPipeline, EpisodeConfig, OpenRange, 
+    load_bundled_manifest, FileSnapshotStore, hydrate_runtime_snapshot,
+    ScriptedRuntimeAgent, TandemEpisodeDriver
+)
 
-pipeline = BuildPipeline()
+# Build and admit a snapshot
+store = FileSnapshotStore("/tmp/openrange-snapshots")
+pipeline = BuildPipeline(store=store)
 candidate = pipeline.build(
     load_bundled_manifest("tier1_basic.yaml"),
-    "/tmp/openrange-build",
+    Path("/tmp/openrange-build"),
     BuildConfig(validation_profile="graph_only"),
 )
-snapshot = pipeline.admit(candidate)
+snapshot = hydrate_runtime_snapshot(store, pipeline.admit(candidate))
 
-env = OpenRange()
+# Run an episode
+env = OpenRange(store=store)
 state = env.reset(snapshot.snapshot_id, EpisodeConfig(mode="blue_only_live"))
 decision = env.next_decision()
 
-print(state.snapshot_id)
-print(decision.actor, decision.obs.sim_time)
+print(f"Snapshot: {state.snapshot_id}")
+print(f"Actor: {decision.actor}, Time: {decision.obs.sim_time}")
 ```
 
 ## Start Here
